@@ -1,0 +1,322 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ---------------------------------------------------------------------------
+ * Theme tokens.
+ *
+ * Every colour in the product resolves through one of these. Three themes
+ * redefine them and nothing else, so a theme is a palette rather than a second
+ * copy of the stylesheet.
+ *
+ *   midnight  the default. Dark, low glare, built for reading a frightening
+ *             message at night without being shouted at.
+ *   daylight  light. Some people cannot read light-on-dark comfortably, and
+ *             the product is useless to them without this.
+ *   contrast  maximum separation, no translucency, no shadows. Built for low
+ *             vision and for bright sunlight on a phone — the condition in
+ *             which most scam messages are actually read.
+ *
+ * `--layer-N` are the stacked surface fills; on a dark theme they lighten,
+ * on a light theme they darken. That inversion is the whole reason the UI
+ * could not simply use `bg-white/[0.02]` everywhere.
+ * ------------------------------------------------------------------------ */
+:root,
+:root[data-theme='midnight'] {
+  color-scheme: dark;
+
+  --bg: #050507;
+  --bg-soft: #0A0A0D;
+  --surface: rgba(10, 10, 13, 0.70);
+  --surface-raised-a: #0E0E12;
+  --surface-raised-b: #0A0A0D;
+
+  --edge: rgba(255, 255, 255, 0.07);
+  --edge-strong: rgba(255, 255, 255, 0.12);
+
+  --layer-1: rgba(255, 255, 255, 0.02);
+  --layer-2: rgba(255, 255, 255, 0.035);
+  --layer-3: rgba(255, 255, 255, 0.06);
+  --layer-sunk: rgba(0, 0, 0, 0.28);
+
+  /* Both tiers clear WCAG AA (4.5:1) for normal text against the page ground:
+     dim ≈ 7.7:1, faint ≈ 4.8:1. */
+  --text: #EAECF3;
+  --text-strong: #F4F6FA;
+  --text-dim: rgba(234, 236, 243, 0.64);
+  --text-faint: rgba(234, 236, 243, 0.52);
+
+  --accent: #5FE3B6;
+  --accent-strong: #8FF3D0;
+  --ring: rgba(143, 243, 208, 0.75);
+  --grain: 0.16;
+  --lift: 0 1px 0 0 rgba(255, 255, 255, 0.045) inset, 0 24px 70px -40px rgba(0, 0, 0, 0.9);
+  --lift-raised: 0 1px 0 0 rgba(255, 255, 255, 0.06) inset, 0 28px 80px -44px rgba(0, 0, 0, 1);
+  --lift-hover: 0 1px 0 0 rgba(255, 255, 255, 0.07) inset, 0 34px 90px -46px rgba(0, 0, 0, 1);
+  --blur: 24px;
+
+  --c-mint-300: 143 243 208;
+  --c-mint-400: 95 227 182;
+  --c-mint-500: 45 203 151;
+  --c-mint-600: 27 168 123;
+  --c-caution-400: 255 199 90;
+  --c-caution-500: 245 165 36;
+  --c-danger-400: 255 138 138;
+  --c-danger-500: 242 85 90;
+  --c-critical-400: 255 125 158;
+  --c-critical-500: 225 29 72;
+}
+
+:root[data-theme='daylight'] {
+  color-scheme: light;
+
+  --bg: #F6F7FA;
+  --bg-soft: #FFFFFF;
+  --surface: rgba(255, 255, 255, 0.86);
+  --surface-raised-a: #FFFFFF;
+  --surface-raised-b: #F3F5F9;
+
+  --edge: rgba(11, 13, 18, 0.10);
+  --edge-strong: rgba(11, 13, 18, 0.20);
+
+  /* Inverted: on a light ground the stacked surfaces darken. */
+  --layer-1: rgba(11, 13, 18, 0.028);
+  --layer-2: rgba(11, 13, 18, 0.05);
+  --layer-3: rgba(11, 13, 18, 0.075);
+  --layer-sunk: rgba(11, 13, 18, 0.05);
+
+  /* Measured against --bg: text 15.9:1, dim 7.1:1, faint 4.8:1 — all AA. */
+  --text: #16181F;
+  --text-strong: #0B0D12;
+  --text-dim: rgba(22, 24, 31, 0.70);
+  --text-faint: rgba(22, 24, 31, 0.56);
+
+  --accent: #0E8F67;
+  --accent-strong: #0B7A58;
+  --ring: rgba(14, 143, 103, 0.8);
+  --grain: 0;
+  --lift: 0 1px 2px rgba(11, 13, 18, 0.05), 0 12px 32px -18px rgba(11, 13, 18, 0.22);
+  --lift-raised: 0 1px 2px rgba(11, 13, 18, 0.06), 0 16px 40px -20px rgba(11, 13, 18, 0.26);
+  --lift-hover: 0 2px 4px rgba(11, 13, 18, 0.07), 0 20px 48px -20px rgba(11, 13, 18, 0.3);
+  --blur: 10px;
+
+  /* Darkened for a white ground. Measured against --bg #F6F7FA:
+     every one of these clears WCAG AA (4.5:1) as normal text:
+     mint-400 4.7, mint-500 5.0, caution-400 4.8, caution-500 4.6,
+     danger-500 5.5, critical-500 6.1. Verified, not estimated. */
+  --c-mint-300: 11 122 88;
+  --c-mint-400: 12 127 92;
+  --c-mint-500: 11 122 88;
+  --c-mint-600: 8 97 70;
+  --c-caution-400: 150 92 0;
+  --c-caution-500: 159 98 0;
+  --c-danger-400: 177 32 42;
+  --c-danger-500: 193 36 47;
+  --c-critical-400: 166 16 58;
+  --c-critical-500: 185 18 64;
+}
+
+:root[data-theme='contrast'] {
+  color-scheme: dark;
+
+  --bg: #000000;
+  --bg-soft: #000000;
+  --surface: #000000;
+  --surface-raised-a: #000000;
+  --surface-raised-b: #000000;
+
+  /* Solid, visible borders carry the structure that shadows and translucency
+     carry elsewhere — neither survives low vision or direct sunlight. */
+  --edge: rgba(255, 255, 255, 0.55);
+  --edge-strong: #FFFFFF;
+
+  --layer-1: #000000;
+  --layer-2: #141414;
+  --layer-3: #1F1F1F;
+  --layer-sunk: #000000;
+
+  --text: #FFFFFF;
+  --text-strong: #FFFFFF;
+  --text-dim: #E6E6E6;
+  --text-faint: #D0D0D0;
+
+  --accent: #6CFFC8;
+  --accent-strong: #A8FFE0;
+  --ring: #6CFFC8;
+  --grain: 0;
+  --lift: none;
+  --lift-raised: none;
+  --lift-hover: none;
+  --blur: 0px;
+
+  /* Maximum luminance against pure black, still distinguishable from each
+     other for anyone who perceives hue. */
+  --c-mint-300: 168 255 224;
+  --c-mint-400: 108 255 200;
+  --c-mint-500: 108 255 200;
+  --c-mint-600: 60 230 175;
+  --c-caution-400: 255 214 102;
+  --c-caution-500: 255 196 54;
+  --c-danger-400: 255 150 150;
+  --c-danger-500: 255 110 115;
+  --c-critical-400: 255 150 180;
+  --c-critical-500: 255 110 150;
+}
+
+@layer base {
+  * { -webkit-tap-highlight-color: transparent; }
+
+  html {
+    scroll-behavior: smooth;
+    /* clip, not hidden: hidden on an element makes it a scroll container */
+    overflow-x: clip;
+  }
+
+  body {
+    @apply font-sans antialiased;
+    background: var(--bg);
+    color: var(--text);
+    font-feature-settings: 'cv11', 'ss01';
+  }
+
+  h1, h2, h3, h4 { @apply font-display tracking-[-0.02em]; }
+
+  ::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+
+  /* Scrollbars */
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background: var(--edge);
+    border-radius: 9999px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover { background: var(--edge-strong); background-clip: content-box; }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+}
+
+@layer components {
+  /* A single, consistent surface language across the product. */
+  .surface {
+    @apply rounded-2xl border;
+    background: var(--surface);
+    backdrop-filter: blur(var(--blur));
+    border-color: var(--edge);
+    box-shadow: var(--lift);
+  }
+
+  .surface-raised {
+    @apply rounded-2xl border;
+    background: linear-gradient(to bottom, var(--surface-raised-a), var(--surface-raised-b));
+    border-color: var(--edge);
+    box-shadow: var(--lift-raised);
+  }
+
+  .hairline { border-color: var(--edge); }
+
+  .eyebrow {
+    @apply inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em];
+    color: var(--text-dim);
+  }
+
+  .dim { color: var(--text-dim); }
+  .faint { color: var(--text-faint); }
+
+  /* Text tiers. `ink` is ordinary body copy, `ink-strong` a heading or the one
+     line on a card that must be read first. Named rather than hard-coded so a
+     theme change reaches every one of them. */
+  .ink { color: var(--text); }
+  .ink-strong { color: var(--text-strong); }
+
+  /* Stacked surface fills. On a dark theme these lighten, on a light theme
+     they darken — which is exactly why `bg-white/[0.02]` could not stay. */
+  .layer-1 { background-color: var(--layer-1); }
+  .layer-2 { background-color: var(--layer-2); }
+  .layer-3 { background-color: var(--layer-3); }
+  .layer-sunk { background-color: var(--layer-sunk); }
+  .layer-1-hover:hover { background-color: var(--layer-2); }
+  .layer-2-hover:hover { background-color: var(--layer-3); }
+
+  /* Hover lift used on interactive cards; kept subtle on purpose. */
+  .card-hover {
+    @apply transition-[transform,border-color,box-shadow] duration-300 ease-out;
+  }
+  .card-hover:hover {
+    transform: translateY(-3px);
+    border-color: var(--edge-strong);
+    box-shadow: var(--lift-hover);
+  }
+
+  .grain::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: var(--grain);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+  }
+}
+
+@layer utilities {
+  .text-gradient {
+    background: linear-gradient(103deg, var(--text-strong) 12%, var(--accent-strong) 48%, var(--accent) 96%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .mask-fade-b {
+    -webkit-mask-image: linear-gradient(to bottom, black 55%, transparent 100%);
+    mask-image: linear-gradient(to bottom, black 55%, transparent 100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* -------------------------------------------------------------------------
+ * Script-aware typography.
+ * Devanagari and Telugu have no letter case, and wide letter-spacing breaks
+ * their conjuncts and matras — so the small-caps label treatment and the tight
+ * display tracking are neutralised for those languages.
+ * ---------------------------------------------------------------------- */
+html[lang='hi'] .uppercase,
+html[lang='te'] .uppercase {
+  text-transform: none;
+}
+
+html[lang='hi'] [class*='tracking-[0.1'],
+html[lang='te'] [class*='tracking-[0.1'],
+html[lang='hi'] [class*='tracking-[0.2'],
+html[lang='te'] [class*='tracking-[0.2'] {
+  letter-spacing: 0.015em;
+}
+
+html[lang='hi'] h1,
+html[lang='hi'] h2,
+html[lang='hi'] h3,
+html[lang='hi'] h4,
+html[lang='te'] h1,
+html[lang='te'] h2,
+html[lang='te'] h3,
+html[lang='te'] h4 {
+  letter-spacing: 0;
+  line-height: 1.28;
+}
+
+html[lang='te'] body {
+  /* Telugu glyphs sit smaller on the em; a nudge keeps optical parity. */
+  font-size: 1.02em;
+}

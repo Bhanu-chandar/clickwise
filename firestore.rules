@@ -1,0 +1,210 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    /* ------------------------------------------------------------ helpers */
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // .get() rather than a bare property read: a token without the claim then
+    // evaluates cleanly to false instead of raising an evaluation error.
+    function isModerator() {
+      return signedIn() && request.auth.token.get('moderator', false) == true;
+    }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+
+    function changedKeys() {
+      return incoming().diff(existing()).affectedKeys();
+    }
+
+    // No community document may ever carry contact details. Email is the
+    // sign-in identity now, so it is the field that must never reach a post.
+    function noContactDetails() {
+      return !incoming().keys().hasAny(['email', 'userEmail', 'phone', 'userPhone', 'address', 'phoneNumber']);
+    }
+
+    function validCategory(value) {
+      return value in ['upi', 'otp', 'phishing', 'banking', 'job', 'investment',
+                       'arrest', 'shopping', 'general'];
+    }
+
+    /* -------------------------------------------------------------- users */
+    // The profile holds the sign-in email, so only its owner may read it. The
+    // public identity is the handle, which is what lives on each post.
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isModerator();
+
+      // The stored email must be the one in the verified token, so a client
+      // cannot write someone else's address into its own profile.
+      allow create: if isOwner(uid)
+        && incoming().keys().hasOnly(['handle', 'email', 'createdAt', 'postCount'])
+        && incoming().email == request.auth.token.get('email', '')
+        && incoming().handle is string
+        && incoming().handle.size() >= 3 && incoming().handle.size() <= 20
+        && incoming().handle.matches('^[a-z0-9_]+$');
+
+      // The email is immutable from the client; only the handle moves.
+      allow update: if isOwner(uid)
+        && incoming().get('email', '') == existing().get('email', '')
+        && changedKeys().hasOnly(['handle'])
+        && incoming().handle is string
+        && incoming().handle.size() >= 3 && incoming().handle.size() <= 20
+        && incoming().handle.matches('^[a-z0-9_]+$');
+
+      allow delete: if false;
+    }
+
+    /* -------------------------------------------------------------- posts */
+    match /posts/{postId} {
+
+      function likeDoc() {
+        return /databases/$(database)/documents/postLikes/$(postId + '_' + request.auth.uid);
+      }
+
+      function validPost() {
+        return incoming().content is string
+          && incoming().content.size() >= 10
+          && incoming().content.size() <= 500
+          && validCategory(incoming().category)
+          && incoming().handle is string
+          && noContactDetails();
+      }
+
+      // A post is public: that is the point of the feed. Removed posts are
+      // visible only to their author and moderators.
+      allow read: if existing().get('status', 'visible') != 'removed'
+        || isOwner(existing().get('userId', ''))
+        || isModerator();
+
+      allow create: if signedIn()
+        && incoming().userId == request.auth.uid
+        && incoming().get('likesCount', -1) == 0
+        && incoming().get('commentsCount', -1) == 0
+        && incoming().get('flagCount', -1) == 0
+        && incoming().get('status', '') == 'visible'
+        && validPost();
+
+      // Four distinct update paths, each narrowly scoped:
+      //   a) the author editing nothing but the handle (a rename)
+      //   b) a like / unlike, which must move with the matching like document
+      //   c) a comment add / remove, which must move with the comment document
+      //   d) a report, which raises flagCount and flips status to 'flagged'
+      allow update: if isModerator()
+        // a) rename
+        || (isOwner(existing().get('userId', '')) && changedKeys().hasOnly(['handle']))
+
+        // b) like, paired with creating the like document in the same batch
+        || (signedIn()
+            && changedKeys().hasOnly(['likesCount'])
+            && incoming().likesCount == existing().likesCount + 1
+            && !exists(likeDoc()) && existsAfter(likeDoc()))
+
+        // b) unlike, paired with deleting it
+        || (signedIn()
+            && changedKeys().hasOnly(['likesCount'])
+            && incoming().likesCount == existing().likesCount - 1
+            && exists(likeDoc()) && !existsAfter(likeDoc()))
+
+        // c) comment count, which may only move by one at a time
+        || (signedIn()
+            && changedKeys().hasOnly(['commentsCount'])
+            && (incoming().commentsCount == existing().commentsCount + 1
+                || incoming().commentsCount == existing().commentsCount - 1)
+            && incoming().commentsCount >= 0)
+
+        // d) report: raises the flag count and marks it for review
+        || (signedIn()
+            && changedKeys().hasOnly(['flagCount', 'status'])
+            && incoming().flagCount == existing().flagCount + 1
+            && incoming().status == 'flagged');
+
+      allow delete: if isOwner(existing().get('userId', '')) || isModerator();
+    }
+
+    /* ----------------------------------------------------------- comments */
+    match /comments/{commentId} {
+      allow read: if true;
+
+      allow create: if signedIn()
+        && incoming().userId == request.auth.uid
+        && incoming().postId is string
+        && incoming().content is string
+        && incoming().content.size() >= 2
+        && incoming().content.size() <= 300
+        && incoming().handle is string
+        && noContactDetails();
+
+      // Only a rename touches an existing comment.
+      allow update: if isOwner(existing().get('userId', ''))
+        && changedKeys().hasOnly(['handle']);
+
+      // A commenter deletes their own comment. The post's author may also clear
+      // comments, but ONLY in the same commit that deletes the post itself —
+      // `existsAfter` is false exactly then. Outside that case they cannot
+      // touch anyone else's comment.
+      allow delete: if isOwner(existing().get('userId', ''))
+        || isModerator()
+        || (signedIn()
+            && !existsAfter(/databases/$(database)/documents/posts/$(existing().postId))
+            && get(/databases/$(database)/documents/posts/$(existing().postId)).data.userId == request.auth.uid);
+    }
+
+    /* -------------------------------------------------------------- likes */
+    // The document id is `${postId}_${uid}`, so one user cannot like a post
+    // twice — a duplicate is impossible to address, not merely forbidden.
+    match /postLikes/{likeId} {
+      // Readable by any signed-in user: a like row holds only a postId and an
+      // opaque uid, and a post's author must be able to list the likes on their
+      // own post to clear them when deleting it. The users collection — the
+      // only place a uid maps to a person — stays owner-only.
+      allow read: if signedIn();
+
+      allow create: if signedIn()
+        && likeId == incoming().postId + '_' + request.auth.uid
+        && incoming().userId == request.auth.uid;
+
+      allow update: if false;
+
+      // Same rule as comments: the post owner may clear likes only while the
+      // post is being deleted in the same commit.
+      allow delete: if isOwner(existing().get('userId', ''))
+        || isModerator()
+        || (signedIn()
+            && !existsAfter(/databases/$(database)/documents/posts/$(existing().postId))
+            && get(/databases/$(database)/documents/posts/$(existing().postId)).data.userId == request.auth.uid);
+    }
+
+    /* -------------------------------------------------------------- saves */
+    // Private to the user who made them.
+    match /savedPosts/{saveId} {
+      allow get: if resource != null && isOwner(resource.data.userId);
+      allow list: if signedIn() && resource != null && resource.data.userId == request.auth.uid;
+      allow delete: if resource != null && isOwner(resource.data.userId);
+      allow create: if signedIn()
+        && saveId == incoming().postId + '_' + request.auth.uid
+        && incoming().userId == request.auth.uid;
+      allow update: if false;
+    }
+
+    /* --------------------------------------------------------- moderation */
+    // A report is write-once by its reporter and readable only by moderators,
+    // so reports cannot be used to enumerate who flagged what.
+    match /contentReports/{reportId} {
+      allow read: if isModerator();
+      allow create: if signedIn()
+        && incoming().reportedBy == request.auth.uid
+        && incoming().kind in ['post', 'comment']
+        && incoming().get('resolved', true) == false;
+      allow update, delete: if isModerator();
+    }
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "name": "clickwise",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "lint": "oxlint",
+    "test": "node tests/logic.test.mjs && node tests/local.test.mjs && node tests/frames.test.mjs && node tests/localModel.test.mjs && node tests/acceptance.test.mjs && node tests/urlCheck.test.mjs && node tests/ai.test.mjs && node tests/gemini.test.mjs && node tests/aiClient.test.mjs",
+    "test:logic": "node tests/logic.test.mjs",
+    "test:rules": "node tests/rules.test.mjs",
+    "emulators": "firebase emulators:start --project clickwise-test --only firestore,auth,storage",
+    "moderate": "node scripts/moderate.mjs",
+    "test:local": "node tests/local.test.mjs",
+    "ai-proxy": "node server/ai-proxy.mjs",
+    "test:frames": "node tests/frames.test.mjs",
+    "test:ai": "node tests/ai.test.mjs",
+    "test:ai-client": "node tests/aiClient.test.mjs",
+    "ai-stub": "node server/stub-upstream.mjs",
+    "ai-proxy:stub": "CLICKWISE_AI_BASE_URL=http://localhost:8788 ANTHROPIC_API_KEY=stub-no-key-needed node server/ai-proxy.mjs",
+    "test:gemini": "node tests/gemini.test.mjs",
+    "train": "node training/train.mjs",
+    "test:local-model": "node tests/localModel.test.mjs",
+    "test:acceptance": "node tests/acceptance.test.mjs",
+    "test:urls": "node tests/urlCheck.test.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.13.0",
+    "firebase": "^13.4.0",
+    "framer-motion": "^14.14.0",
+    "lucide-react": "^1.74.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "autoprefixer": "^10.6.2",
+    "firebase-admin": "^14.5.1",
+    "oxlint": "^1.90.0",
+    "playwright-core": "^1.65.1",
+    "postcss": "^8.5.33",
+    "pptxgenjs": "^4.0.1",
+    "tailwindcss": "^3.4.19",
+    "vite": "^8.3.6"
+  }
+}
