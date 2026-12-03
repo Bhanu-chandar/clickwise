@@ -1,0 +1,87 @@
+% ============================================================================
+%  ClickWise — HCI Term Paper
+%  K Bhanu Chandar · 22MCCE16 · IMTECH · University of Hyderabad
+%
+%  Compiles with pdfLaTeX on Overleaf as-is. No custom fonts, no shell-escape,
+%  no packages outside a standard TeX Live installation.
+%
+%  To use on Overleaf:  New Project -> Upload Project -> this folder as a .zip
+%  main.tex is the root document; the prose lives in body.tex.
+% ============================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{caption}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+
+\captionsetup{font=small,labelfont=bf}
+\setlist{nosep,leftmargin=1.6em}
+\setlength{\parskip}{0.55em}
+\setlength{\parindent}{0pt}
+\renewcommand{\arraystretch}{1.25}
+
+% The rupee sign is not in the standard pdfLaTeX fonts.
+\providecommand{\rupee}{\textsf{Rs}\,}
+
+\title{\vspace{-2em}\textbf{ClickWise: An Explainable, Offline Classifier and
+Interface for Digital Scam Awareness in Three Indian Languages}}
+\author{}
+\date{}
+
+\begin{document}
+
+% ------------------------------------------------------------------ title
+\begin{titlepage}
+\centering
+% parskip would add a gap after each of these lines and overflow the page.
+\setlength{\parskip}{0pt}
+\vspace*{1.5cm}
+
+{\LARGE\bfseries UNIVERSITY OF HYDERABAD\par}
+\vspace{0.4em}
+{\large School of Computer and Information Sciences\par}
+
+\vspace{2.2cm}
+{\large\bfseries Term Paper\par}
+\vspace{0.3em}
+{\large Human--Computer Interaction\par}
+
+\vspace{2.2cm}
+{\LARGE\bfseries ClickWise\par}
+\vspace{0.8em}
+{\large\itshape An Explainable, Offline Classifier and Interface for\\
+Digital Scam Awareness in Three Indian Languages\par}
+\vspace{0.6em}
+{\large Theme: Surakshit Bharat\par}
+
+\vspace{2.2cm}
+{\large Submitted by\par}
+\vspace{0.5em}
+{\Large\bfseries K Bhanu Chandar\par}
+\vspace{0.3em}
+{\large Roll No. 22MCCE16\par}
+{\large IMTECH\par}
+
+\vspace{2.0cm}
+{\large Under the guidance of\par}
+\vspace{0.5em}
+{\Large\bfseries Dr Nagmani Molakatala\par}
+
+\vfill
+{\large 3 December 2026\par}
+\end{titlepage}
+
+\setcounter{page}{1}
+
+% ------------------------------------------------------------------- body
+\input{body}
+
+\end{document}

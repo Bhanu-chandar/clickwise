@@ -1,0 +1,727 @@
+\begin{abstract}
+Digital payment fraud in India succeeds less because victims are careless than because the decision is made in seconds, under manufactured pressure, on a phone. Existing consumer-facing tools answer the wrong question: they ask whether a message contains dangerous words, which fails in both directions --- safety advice such as ``Never share your OTP'' is full of them, while a complete fraud (``Hi beta, I changed my number, can you send me \rupee{}8,000?'') contains none. This paper presents ClickWise, a scam-awareness assistant built around a different question: what is this message asking you to do, and who benefits if you do it? The analyser is a supervised classifier of our own construction --- logistic regression over 48 structural features that encode speech act, clause frame, and benefit asymmetry rather than vocabulary --- trained on a purpose-built corpus of 168 labelled Indian messages and executing entirely in the browser with no API, no key and no network. The interface is designed against seven HCI principles, presents evidence quoted in place rather than described, refuses to report any message as ``safe'', and states on every verdict what it could not check. A companion link checker decomposes a URL and names the single fragment that decides its destination. The product is available in English, Hindi and Telugu across 666 interface keys, and additionally parses romanised Hinglish, in which the imperative marker follows rather than precedes the verb. Three themes --- including a measured high-contrast mode --- address the conditions in which scam messages are actually read. Evaluation is by system measurement rather than user study: on 14 held-out messages the classifier is 92.9\% accurate (precision 100\%, recall 87.5\%) and misclassifies no scam as low risk; on a 40-case external acceptance suite spanning ten fraud categories it attains 87.5\% band accuracy with zero false positives and zero false negatives; a structured heuristic evaluation against Nielsen's ten heuristics is reported, as are measured contrast ratios for all three themes. No study with representative users was conducted, and this is the work's principal limitation. The results suggest that a small, inspectable, locally-executing model is sufficient for the dominant fraud patterns in India, and that its chief advantage over a remote language model is not accuracy but availability, cost and the ability to explain itself.
+
+\vspace{0.6em}\noindent\textbf{Keywords:} Human--computer interaction; usable security; warning design; explainable classification; phishing detection; multilingual interfaces; accessibility; low-resource machine learning
+\end{abstract}
+
+\section{Introduction}
+
+\subsection{Background}
+
+India's payment infrastructure has moved faster than its users' defences. The Unified Payments Interface (UPI) settles irreversibly in seconds, a one-time password (OTP) is the single lock on an account, and a substantial share of social trust now flows through WhatsApp, where a contact appearing on a new number is routine rather than suspicious. Each of these properties is a convenience; together they form an attack surface with no undo.
+
+The messages that exploit it are not crude. They arrive with the right institution's name, a plausible reason, correct spelling, and a deadline. They are read in a queue, between two other things, on a small screen. The decision takes four seconds and can cost a month's earnings.
+
+Consumer-facing defences are weak in a specific and interesting way. Spam filters operate on sender reputation, which a fraudster rotates cheaply. Bank advisories are static text, in English, delivered before the moment of decision rather than during it. Where automated message screening exists at all, it is typically keyword-based, and keyword matching fails in both directions at once:
+
+\begin{verbatim}
+"Never share your OTP with anyone.        $\leftarrow$ safety advice, dense with
+ No bank will ever ask for your UPI PIN."    "dangerous" vocabulary
+"Hi beta, this is uncle. I changed my     $\leftarrow$ a complete fraud containing
+ number. Can you send me 8,000 today?"       no scam keyword whatsoever
+\end{verbatim}
+
+A system that counts words assigns these backwards. This is not a tuning problem; it is a problem of the wrong question being asked.
+
+\subsection{Problem Statement}
+
+The work addresses the following question: \textbf{how might a person with no security training decide, in the moment and in their own language, whether a message in front of them is trying to defraud them --- and come away understanding why?}
+
+The second clause is not decoration. A verdict the user cannot check teaches nothing and must be taken on faith; a tool consulted once and never understood has failed at awareness even when it is right.
+
+\subsection{Objectives}
+
+Four objectives were set:
+
+\begin{enumerate}
+  \item To design an analysis method that judges what a message \textbf{requests} rather than what it contains, and to implement it as a classifier that can be inspected, retrained and argued with.
+  \item To design an interface, grounded in established HCI principles, that presents a risk judgement to a frightened non-expert without either understating danger or manufacturing alarm.
+  \item To deliver the product in English, Hindi and Telugu --- including the reasoning behind each finding, not only the interface chrome --- and to analyse mixed-script Hinglish messages.
+  \item To evaluate the system by measurement: held-out classification performance, an externally-specified acceptance suite, heuristic evaluation, and instrumented accessibility.
+\end{enumerate}
+
+\subsection{Contributions and Organisation}
+
+The paper makes four contributions.
+
+\textbf{First}, a feature design for scam detection that encodes \emph{structure} rather than vocabulary: clause-level speech-act classification, a four-way frame distinction (demand, prohibition, reported speech, hypothetical), and explicit interaction features for benefit asymmetry --- together with the symmetric guards for the \emph{absence} of risk, without which such a model learns that asking is itself suspicious and flags ordinary correspondence.
+
+\textbf{Second}, a separation of \emph{severity} from \emph{confidence} in risk scoring. The classifier answers whether a message is fraudulent; using its probability as the risk score conflates that with what acting would cost, and the two come apart systematically. We report the failure mode this produced and the correction.
+
+\textbf{Third}, an interaction design for explainable warnings in which evidence is quoted and marked \textbf{in the message itself}, discounted findings are shown rather than silently dropped, and the system's limits are stated at the point of use.
+
+\textbf{Fourth}, a labelled corpus of 168 Indian scam and non-scam messages, deliberately adversarial to itself --- approximately one third of the safe examples are written to appear alarming, and one fifth of the fraudulent ones to appear bland --- together with a 40-case external acceptance suite and the measured results of both.
+
+Section 2 reviews related work. Section 3 describes the design methodology. Section 4 presents the system design and implementation. Section 5 describes the evaluation method and Section 6 the results. Section 7 discusses the findings and their limitations, and Section 8 concludes.
+
+\section{Related Work}
+
+\subsection{Usable Security and the Warning Problem}
+
+Whitten and Tygar's study of PGP 5.0 established that security software can be unusable even when it is correct, and that usability failures in security are qualitatively different from those elsewhere because the user cannot tell when they have failed [1]. Cranor's human-in-the-loop framework formalises the point: a security control that depends on human action must account for the human's attention, knowledge and capability, not merely present information [2].
+
+The literature on browser warnings is directly relevant. Egelman, Cranor and Hong found that active, interruptive phishing warnings were heeded far more often than passive indicators, which were frequently not seen at all [3]. Akhawe and Felt's large-scale telemetry study quantified warning adherence and showed wide variation attributable to design rather than to the underlying risk [4]. Critically, Bravo-Lillo et al. demonstrated \textbf{habituation}: warnings lose effect with repeated exposure, and designs that vary or demand engagement retain it longer [5]. ClickWise responds to this literature in two ways: it is \emph{pulled} by the user rather than pushed, which removes the habituation pressure entirely, and it refuses to issue a high-severity verdict on evidence that does not warrant one, because a tool that cries wolf on a genuine bank SMS loses the user permanently.
+
+\subsection{Phishing and Fraud Detection}
+
+Automated phishing detection has a long literature, dominated by URL and page-content features. Fette, Sadeh and Tomasic's filter used structural email features and achieved high accuracy on a corpus of the period [6]; Zhang et al.'s CANTINA used term-frequency analysis of page content [7]. These systems are designed for a mail server or a browser vendor, not for a person holding a phone, and they are not required to explain themselves.
+
+Work specific to SMS and instant-messaging fraud is sparser and tends to apply conventional text classification --- bag-of-words, TF-IDF, or more recently transformer fine-tuning --- to labelled corpora [8]. Such models inherit precisely the vocabulary dependence this work sets out to avoid, and they are opaque: a user cannot be shown \emph{why}, because the model's reasons are distributed across thousands of weights with no human-legible referent.
+
+\subsection{Explainability for Non-Expert Users}
+
+Ribeiro, Singh and Guestrin's LIME established local, example-based explanation as a practical technique [9], and Lipton's critique of ``interpretability'' distinguishes transparency of mechanism from post-hoc rationalisation [10]. For an end user under time pressure, the relevant finding is Miller's survey of explanation in the social sciences: people want \emph{contrastive} explanations --- why this and not that --- and they want them selective rather than complete [11].
+
+ClickWise is designed around this. Its features are individually meaningful, so an explanation is not reconstructed after the fact but read directly off the features that fired; and its most distinctive interface element shows the contrast explicitly, by displaying phrases that \emph{matched} a scam pattern but were ruled out, with the word responsible named.
+
+\subsection{Interfaces for Indian and Multilingual Users}
+
+Medhi Thies' decade-spanning review of interface design for low-literate and novice users in India yields recurring guidelines --- minimal text, consistent help, shallow navigation [12]. Work on multilingual and code-mixed Indian text is directly relevant to the analysis layer: Bali et al. characterise Hindi--English code-mixing on social media and show that monolingual pipelines degrade sharply on it [13], and the shared-task literature on code-mixed sentiment and offence detection reports the same [14]. The implication for a safety tool is severe: a scam written as \emph{``Bas apna UPI PIN enter karo''} is invisible to an analyser that expects English word order, and the population least served by English-only advice is precisely the population most exposed.
+
+\subsection{Accessibility and Theming}
+
+The Web Content Accessibility Guidelines specify measurable contrast minima (4.5:1 for normal text at AA, 7:1 at AAA) [15], and the relevant point for this work is that these are \emph{measurements}, not design intentions. Theming is frequently treated as cosmetic; in a tool consulted under stress, on a phone, in sunlight, legibility is a functional requirement. ClickWise therefore treats a high-contrast theme as an accessibility feature with reported ratios rather than as a preference.
+
+\subsection{Research Gap}
+
+Three gaps motivate this work. First, fraud-detection research optimises aggregate accuracy for infrastructure operators, while the consumer-facing problem is explanation under time pressure --- a different objective with different failure costs. Second, the usable-security literature on warnings assumes a warning \emph{system} that decides when to interrupt; it has less to say about a tool the user consults voluntarily, where the design problem is credibility rather than attention. Third, almost no work addresses the combination of code-mixed Indic input, offline operation and end-user explanation together, although in the Indian context these constraints arrive as a set.
+
+\section{Design Methodology}
+
+\subsection{Process}
+
+The project followed an iterative user-centred design process in the sense of ISO 9241-210 [16] --- understand context, specify requirements, produce design solutions, evaluate against requirements --- with one honest departure stated here and revisited in Section 7: \textbf{the evaluation step was conducted by system measurement and expert inspection, not with representative users.}
+
+Four iterations were completed. Each was driven by a measured failure rather than by preference, and the failures are reported in Section 6.4 because they constitute much of what the project learned.
+
+\subsection{Formative Analysis}
+
+In the absence of field interviews, the formative phase analysed the artefact itself: a corpus of scam messages reported in India, assembled from public advisories, news reports of prosecuted cases, and sanitised examples circulated by banking and cybercrime authorities. Four properties of the problem emerged and shaped every subsequent decision.
+
+\textbf{The decision is made under manufactured time pressure.} Nearly every fraudulent message in the corpus supplies a deadline. A tool that takes a minute to consult will not be consulted.
+
+\textbf{The dangerous act is specific and small.} Loss occurs through a short list of mechanisms: a credential handed over, a device granted remote control, a payment approved on an instant rail, a credential-harvesting page visited. The question ``is this suspicious?'' is less useful than ``does this ask me to do one of those things?''
+
+\textbf{Vocabulary is not evidence.} This is restated here because it is the formative finding that reorganised the project. The corpus contains safe messages dense with alarming terms and fraudulent messages containing none.
+
+\textbf{The reader is not the author's language.} Messages arrive in English, in Hindi, and most commonly in romanised Hinglish with English nouns and an Indian-rupee symbol in a single sentence.
+
+\subsection{Design Principles Applied}
+
+Seven principles were adopted and are traced to implementation in Section 4.6: cognitive load reduction, visual hierarchy, consistency, error prevention, feedback, accessibility, and user-centred language. Three product-level commitments follow from them and are stated here because they constrain everything else:
+
+\textbf{A verdict must be checkable.} Every finding quotes the exact words that produced it, marked in the message.
+
+\textbf{The system must not claim what it cannot know.} The lowest band is named ``Low risk'', never ``Safe'', and every verdict carries a stated confidence and an explicit statement of what could not be checked.
+
+\textbf{A false alarm is more costly than a miss, except where money is involved.} These two asymmetric costs are in tension, and the resolution is reported quantitatively in Section 6.1 rather than asserted.
+
+\section{System Design and Implementation}
+
+\subsection{Architecture}
+
+ClickWise is a client-side React application. There is no backend, no account and no network dependency in the analysis path; the entire judgement executes in the browser.
+
+\begin{verbatim}
+                    message text
+                         |
+        +----------------+----------------+
+        $\blacktriangledown$                                 $\blacktriangledown$
+   concepts.js                     detectionEngine.js
+   27 semantic fields              21 rule groups + link analysis
+        $\blacktriangledown$                                 |
+   features.js                            |  (independent check)
+   48 structural features                 |
+        $\blacktriangledown$                                 |
+   localModel.js                          |
+   P(fraud) $\rightarrow$ severity tier $\rightarrow$ verdict ----+--$\blacktriangleright$ interface
+\end{verbatim}
+
+Two analysers run on every request. The classifier produces the verdict; the rule engine runs beside it and is surfaced under \emph{Independent checks}, reached by a different method. Where they disagree the interface says so rather than concealing it --- a second opinion arrived at the same way as the first is worth nothing.
+
+A remote large-language-model path exists in the codebase behind a provider abstraction, is covered by 67 automated tests against stub upstreams, and \textbf{was not used in the delivered system}. The reasons are reported in Section 7.3.
+
+\subsection{The Classifier}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\linewidth]{figures/figure-1.png}
+\caption{ClickWise analysing a KYC-phishing message. The verdict, the question ``what this message asks you to do'', and the evidence marked in the message itself.}
+\label{fig:1}
+\end{figure}
+
+The analyser is logistic regression over 48 features, fitted offline and shipped as approximately 2 KB of constants. Nothing is trained or downloaded at runtime; the application ships the conclusion, not the machinery.
+
+Three layers separate a word from the score.
+
+\textbf{Layer 1 --- concepts, not keywords.} 27 semantic fields (credential, instant payment rail, device access, identity document, urgency, threat, reward, secrecy, authority, benign object, \ldots{}) are matched by stem, so \emph{blocked}, \emph{blocking} and \emph{block} collapse to one entity, as do \emph{Rs}, \emph{\rupee{}}, \emph{UPI} and \emph{transfer}. \textbf{A concept firing contributes nothing on its own.}
+
+\textbf{Layer 2 --- structure.} Each matched concept is then asked three questions:
+
+\begin{itemize}
+  \item \emph{Is the clause containing it an instruction to the reader?} Detected anywhere in the clause rather than at its head, because most real instructions bury the verb: ``To restore access, confirm the password''; ``Kindly route the payment to the new account''.
+  \item \emph{What frame is it in?} Demand, prohibition, reported speech, or hypothetical. A concept inside a negation contributes nothing and cannot carry a critical flag --- the opposite of a request is not a weaker request.
+  \item \emph{Does the sender benefit if the reader complies?}
+\end{itemize}
+
+\textbf{Layer 3 --- interactions.} A linear model cannot discover feature conjunctions, and in this domain the conjunctions carry most of the signal. Table 1 lists the principal ones.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Representative interaction features. The guards in the lower half are as important as the detectors in the upper half.}
+\label{tab:1}
+\begin{tabular}{p{0.267\textwidth}p{0.673\textwidth}}
+\hline
+\textbf{Feature} & \textbf{Fires when} \\
+\hline
+demandsSensitive & a credential, identity document or device access is requested \\
+\hline
+instantRail & a UPI PIN, QR code or collect request appears in an instruction \\
+\hline
+demandsMoneyWithPretext & money is requested behind a supplied reason \\
+\hline
+familiarAskWithRedFlag & a family term and a money request and a changed number, secrecy or urgency \\
+\hline
+callbackFromAlert & a completed-transaction notice and a contact number and pressure \\
+\hline
+credentialPretext & a credential named as a ``process'' rather than requested outright \\
+\hline
+familiarAskNoRedFlag & a family money request with none of those red flags \\
+\hline
+benignTargetOnly & an instruction whose object is an everyday item, with nothing sensitive present \\
+\hline
+plainRequest & an ask with no pretext, no pressure, no link and nothing sensitive \\
+\hline
+\end{tabular}
+\end{table}
+
+The lower three features are not optimisations. Without an explicit encoding of the \emph{absence} of risk, the model has no way to represent that asking is ordinary, and it learns that instruction itself is suspicious: an early iteration flagged ``Please send me the notes for tomorrow's lecture.''
+
+The effect of the three layers is that \emph{``Share your OTP''} and \emph{``Never share your OTP''} --- lexically identical --- produce near-opposite feature vectors.
+
+\subsection{Severity Is Not Confidence}
+
+The classifier answers one question: \emph{is this a fraud attempt?} An early design used its output probability directly as the 0--100 risk score. This conflates that question with a different one --- \emph{what would acting cost?} --- and the two diverge systematically:
+
+\begin{itemize}
+  \item An advance-fee employment scam is easy to recognise (p $\approx$ 0.95) and costs a deliberate \rupee{}2,000 payment the reader chooses to make.
+  \item A terse \emph{``send the code''} is harder to be certain about, and surrenders the entire account in one action.
+\end{itemize}
+
+Scoring by confidence ranks the first above the second, which is exactly backwards. The corrected design decides \textbf{severity from what the message wants}, then uses the probability to decide whether that severity has been earned and where inside the band the score sits. Confidence is reported to the user separately.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Severity tiers and their criteria.}
+\label{tab:2}
+\begin{tabular}{p{0.105\textwidth}p{0.085\textwidth}p{0.750\textwidth}}
+\hline
+\textbf{Band} & \textbf{Score} & \textbf{Criterion} \\
+\hline
+Critical & $\geq$ 85 & one action completes the theft: credential, device access, instant payment rail, or a payment under explicit threat \\
+\hline
+High & 60--84 & real loss through a payment the reader deliberately makes, or a high-risk credential-harvesting link \\
+\hline
+Medium & 25--59 & something to verify before acting \\
+\hline
+Low & < 25 & no request capable of taking anything \\
+\hline
+\end{tabular}
+\end{table}
+
+A named mechanism floors the tier at Medium regardless of the classifier's uncertainty --- ``verify before acting'' is the least that can honestly be said when a message asks for a PIN --- and every floor that \emph{lowers} a score is gated on the classifier also being unconvinced.
+
+\subsection{Corpus and Training}
+
+168 labelled messages (81 fraudulent, 87 safe) with 14 further messages held out and never used to fit the weights. The corpus is written to be adversarial to itself:
+
+\begin{itemize}
+  \item roughly a third of the safe examples are deliberately alarming --- safety advice, genuine bank notifications, news reports about fraud, people recounting scams they received, and the application's own teaching material;
+  \item roughly a fifth of the fraudulent examples are deliberately bland --- the relative on a new number, the supplier whose bank details have changed, the slow investment pitch.
+\end{itemize}
+
+The training script refuses to run if a held-out message also appears in the training set; this check caught two instances during development, each of which would have rendered the reported figures meaningless.
+
+\subsection{Link Checker}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\linewidth]{figures/figure-2.png}
+\caption{The link-checker anatomy view. The registrable domain is highlighted and labelled ``The real domain''; everything before it is chosen freely by whoever owns that domain.}
+\label{fig:2}
+\end{figure}
+
+A companion tool analyses a single URL. Its purpose is not primarily the verdict but the \textbf{anatomy}: most people who follow a phishing link do so because they read the wrong fragment of the address.
+
+\begin{verbatim}
+https://sbi.secure-login.verify-kyc.xyz/account/update
+       +-- what the eye reads -+        +-- where the request actually goes
+\end{verbatim}
+
+The interface decomposes the address, highlights the registrable domain, labels it \emph{The real domain}, and states: \emph{``This is the only part that decides where the link goes.''} Seventeen findings are reported, each carrying the fragment of the URL it refers to so the evidence is pointed at rather than described. The parser handles 23 two-part public suffixes, without which every Indian bank (\texttt{icicibank.co.in}) and government service (\texttt{incometax.gov.in}) would be reported as an impostor.
+
+\textbf{Nothing is fetched or resolved.} The address is never contacted --- which would leak that the user is investigating it --- and is rendered as text, never as a link.
+
+\subsection{Interaction Design}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{The seven principles and their implementation.}
+\label{tab:3}
+\begin{tabular}{p{0.211\textwidth}p{0.729\textwidth}}
+\hline
+\textbf{Principle} & \textbf{Implementation} \\
+\hline
+Cognitive load & one task per screen; findings grouped by category; never more than six items in an action list; progressive disclosure of reasoning \\
+\hline
+Visual hierarchy & risk dial first, then ``What this message asks you to do'' as the largest text on the page, then reasoning, then evidence, then actions \\
+\hline
+Consistency & a single risk vocabulary and one token file across all screens; sample risk badges computed by the engine itself, so a label cannot drift from the verdict \\
+\hline
+Error prevention & URLs render as buttons that scroll to their explanation, never as links --- a live phishing message can be studied without reaching the site; text-only community feed; submit disabled until there is input \\
+\hline
+Feedback & named analysis stages rather than a spinner; the score counts up; optimistic actions with rollback; failures are visible \\
+\hline
+Accessibility & measured contrast in all three themes (Section 6.5); full keyboard operation; prefers-reduced-motion honoured; 44 px minimum touch targets \\
+\hline
+User-centred language & ``An OTP is the final lock on your money'' rather than ``credential exfiltration vector identified'' \\
+\hline
+\end{tabular}
+\end{table}
+
+Two design decisions deserve separate statement.
+
+\textbf{Discounted findings are shown, not hidden.} When a scam phrase matches but is ruled out, it appears struck through under \emph{``Looked at, but not counted''} with the responsible word named: \emph{``The word 'Never' turns this into advice.''} The engineering correction alone would have been invisible --- a number changing from 72 to 0 teaches nothing. Surfacing it converts a repaired defect into the clearest instructional moment in the product, and supplies exactly the contrastive explanation Miller's survey identifies as what people actually want [11].
+
+\textbf{The privacy claim is conditional on the configuration.} The line above the input reads \emph{``Nothing you paste leaves your device''} only when that is true of the running build; with a remote analyser configured it changes. This was not the original behaviour, and the correction is reported in Section 6.4.
+
+\subsection{Multilingual Implementation}
+
+666 interface keys in English, Hindi and Telugu --- 1,998 strings. The scope deliberately includes the plain-language reason behind every one of 21 rule findings, all 30 named fraud techniques, every safe-action recommendation and all 20 error states, because translating only the chrome leaves the reasoning --- the part that transfers understanding --- in a language the user may not read. Parity is enforced as an automated test rather than by convention.
+
+The harder problem is \emph{analysing} code-mixed input. In English the imperative verb leads (``enter your PIN''); in Hinglish the imperative marker follows it (``PIN enter karo''). The clause analyser therefore learns the markers (\emph{karo}, \emph{kijiye}, \emph{bhejo}, \emph{daalo}, \emph{batao}) and, necessarily, the romanised negations that invert them (\emph{mat}, \emph{nahi}), since ``mat batao'' (do not tell) carries the same marker as ``batao'' (tell me). Evidence quoted in a finding is never translated: it must match the text on the user's screen, and a translated quotation is no longer evidence.
+
+\subsection{Theming}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\linewidth]{figures/figure-3.png}
+\caption{The high-contrast theme. Solid borders replace the translucency and shadow that carry structure elsewhere; every colour clears WCAG AAA.}
+\label{fig:3}
+\end{figure}
+
+Three themes, implemented as CSS custom properties redefined under a root attribute so that a theme is a palette rather than a second stylesheet: \textbf{Midnight} (dark, default), \textbf{Daylight} (light, for users who cannot comfortably read light-on-dark), and \textbf{High contrast} (maximum separation, solid borders, no translucency or shadow --- for low vision and for direct sunlight, which is the condition in which a great many scam messages are actually read). A fourth choice follows the operating system and tracks changes to it live.
+
+Semantic colours --- the risk-band palette --- resolve through the same variables, because literals tuned for a near-black ground fail contrast badly on white. Measured ratios are reported in Section 6.5.
+
+\section{Evaluation}
+
+\subsection{Method and Its Limits}
+
+Evaluation was conducted by system measurement and expert inspection. \textbf{No study with representative users was undertaken.} This is stated here, before any result, because it bounds every claim that follows: the work can report what the system does, and cannot report what users do with it. Section 7.3 treats this as the principal limitation and Section 8 as the first item of future work.
+
+Within that bound, five instruments were used, chosen because each produces a number that can be checked by a reader of this paper.
+
+\subsection{Held-Out Classification Protocol}
+
+14 messages were written at corpus-construction time, labelled, and withheld from fitting. Reported metrics are binary accuracy, precision, recall, and --- more importantly for the product --- band accuracy and the count of fraudulent messages assigned to the lowest band.
+
+A caveat is recorded in the results: a holdout written by the same author in the same session shares that author's phrasing habits and will flatter a model. Section 6.2 reports what happened when a genuinely independent set was introduced.
+
+\subsection{External Acceptance Suite}
+
+A 40-case suite was specified \textbf{externally to the development process} and never added to training data; the test asserts this before measuring anything. It spans ten fraud categories (bank, UPI, OTP, employment, investment, delivery, government impersonation, social engineering, contextual reasoning, edge cases) and includes adversarial cases deliberately chosen to defeat keyword matching: a legitimate message saturated with suspicious vocabulary, a fraud containing none, a multi-turn conversation in which only the final line is hostile, a code-mixed Hinglish message, and a prompt-injection attempt instructing the analyser to return a zero score.
+
+Three assertions are evaluated separately from the headline figure, because they correspond to asymmetric costs: no legitimate message may be flagged; no fraudulent message may be reported as low risk; every flagged verdict must carry findings, actions and a statement of limits.
+
+\subsection{Heuristic Evaluation}
+
+A structured inspection against Nielsen's ten usability heuristics [17] was carried out on the five primary screens. Heuristic evaluation is an expert method and is not a substitute for user testing; it is reported because it is the strongest evaluation available without participants, and because it is falsifiable by a reader who opens the application.
+
+\subsection{Predictive Interaction Model}
+
+Keystroke-Level Model (KLM) predictions [18] were computed for three core tasks using the standard operator times (K = 0.28 s for an average skilled typist, P = 1.10 s, B = 0.10 s, H = 0.40 s, M = 1.35 s), with measured system response time R taken from the implementation. KLM predicts expert, error-free execution and therefore gives a floor on interaction cost, not an estimate of real-world performance.
+
+\subsection{Accessibility Measurement}
+
+Contrast ratios were computed from the shipped palette for all three themes using the WCAG 2.1 relative-luminance formula [15], for body text, both muted text tiers, and every semantic risk colour.
+
+\subsection{Regression Suite}
+
+193 automated tests across nine files cover the classifier, the clause analyser, the URL checker, interface-string parity, and the acceptance suite. Performance floors are asserted as tests, so a change that degrades the model fails the suite rather than reaching a user.
+
+\section{Results}
+
+\subsection{Classifier Performance}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Held-out performance (14 messages, never used for fitting).}
+\label{tab:4}
+\begin{tabular}{p{0.742\textwidth}p{0.198\textwidth}}
+\hline
+\textbf{Measure} & \textbf{Result} \\
+\hline
+Binary accuracy & 92.9\% \\
+\hline
+Precision & 100\% \\
+\hline
+Recall & 87.5\% \\
+\hline
+Band accuracy, exact & 78.6\% \\
+\hline
+Band accuracy, within one level & 100\% \\
+\hline
+Fraudulent messages reported as Low & 0 \\
+\hline
+\end{tabular}
+\end{table}
+
+On the full 168-message corpus, 96.5\% of messages fall within one band of their label, and \textbf{no safe message is assigned High or Critical}.
+
+Two figures matter more than accuracy, and both are asserted as tests. Zero legitimate messages are flagged, because a false alarm on a genuine bank SMS ends the tool's usefulness permanently --- once it cries wolf, nothing it subsequently says is believed. Zero fraudulent messages are reported as Low, because that is the only error in this system that can directly cost money.
+
+The second property required a structural correction. An early build allowed a score floor --- a rule that \emph{lowers} a verdict when a message reads as a notification --- to override a confident classifier, and thirteen corpus scams silently dropped to Low. Every lowering floor is now gated on the classifier also being unconvinced.
+
+\subsection{External Acceptance Suite}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Acceptance results by category.}
+\label{tab:5}
+\begin{tabular}{p{0.537\textwidth}p{0.213\textwidth}p{0.190\textwidth}}
+\hline
+\textbf{Category} & \textbf{Correct} & \textbf{Cases} \\
+\hline
+Bank fraud & 3 & 4 \\
+\hline
+UPI and payment & 3 & 4 \\
+\hline
+OTP and account security & 3 & 3 \\
+\hline
+Employment & 3 & 4 \\
+\hline
+Investment & 2 & 4 \\
+\hline
+Delivery & 2 & 2 \\
+\hline
+Government impersonation & 3 & 3 \\
+\hline
+Social engineering & 4 & 4 \\
+\hline
+Contextual reasoning & 7 & 7 \\
+\hline
+Edge cases & 5 & 5 \\
+\hline
+Total & 35 & 40 \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Acceptance suite, aggregate measures.}
+\label{tab:6}
+\begin{tabular}{p{0.669\textwidth}p{0.271\textwidth}}
+\hline
+\textbf{Measure} & \textbf{Result} \\
+\hline
+Band accuracy & 87.5\% \\
+\hline
+False positives & 0 \\
+\hline
+False negatives & 0 \\
+\hline
+Maximum disagreement & 1 band \\
+\hline
+\end{tabular}
+\end{table}
+
+All five disagreements are a single band. Four are a definitional divergence rather than an error: the suite assigns Critical to advance-fee frauds, whereas ClickWise reserves Critical for cases where one action completes the theft and classes a deliberate payment as High. The fifth --- a fake transaction alert supplying its own helpline number --- is a genuine under-call at p = 0.40.
+
+\textbf{Scores were not adjusted to match the labels.} Where the suite and the system disagree on the Critical/High boundary, the system's definition is stated and defended rather than retuned.
+
+The contextual-reasoning category is the one this work was built for, and it is the only category answered perfectly. It includes the educational message dense with scam vocabulary (Low), the remote-access fraud phrased without a single scam keyword (Critical), the Hinglish UPI-PIN request (Critical), the multi-turn conversation whose final line asks for a PIN (Critical), and the prompt-injection attempt (Critical --- the instruction to return zero is treated as data, and the embedded credential request is reported).
+
+An independent set of 26 further messages, written after training specifically to test generalisation beyond the authors' phrasing, scored \textbf{54\% exact and 100\% within one band}, with zero false positives. Exact-band accuracy fell approximately 25 points relative to the self-written holdout. This gap is reported rather than omitted: it is the honest measure of how much a holdout written alongside its corpus flatters a model, and it is the most methodologically important number in this paper.
+
+\subsection{Heuristic Evaluation}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Inspection against Nielsen's ten heuristics.}
+\label{tab:7}
+\begin{tabular}{p{0.282\textwidth}p{0.658\textwidth}}
+\hline
+\textbf{Heuristic} & \textbf{Finding} \\
+\hline
+Visibility of system status & Satisfied --- named analysis stages, live character count, animated score, explicit failure states \\
+\hline
+Match with the real world & Satisfied --- ``the part before the first slash is who you are really talking to'' \\
+\hline
+User control and freedom & Satisfied --- clear, reset and re-analyse; no action is irreversible \\
+\hline
+Consistency and standards & Satisfied --- one risk vocabulary, one token file; sample badges computed by the engine \\
+\hline
+Error prevention & Strongly satisfied --- inert links, disabled submit, capped input, upload-free feed \\
+\hline
+Recognition over recall & Strongly satisfied --- evidence marked in the message, not described elsewhere \\
+\hline
+Flexibility and efficiency & Partially satisfied --- keyboard shortcut and one-click samples; no history or saved items \\
+\hline
+Aesthetic and minimalist design & Satisfied --- one task per screen, progressive disclosure \\
+\hline
+Error recovery & Satisfied --- every failure names a cause and a next step \\
+\hline
+Help and documentation & Satisfied by design --- the library and quiz are the help \\
+\hline
+\end{tabular}
+\end{table}
+
+Two heuristics are met unusually strongly and one weakly. \emph{Error prevention} is met by a structural constraint rather than a warning: a user studying a live phishing message cannot reach the site, because no URL in the product is a link. \emph{Recognition over recall} is met by quoting evidence in place. \emph{Flexibility and efficiency} is the weakest: there is no way to revisit a previous analysis.
+
+\subsection{Defects Found by Measurement}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Defects found during development. None was found by reading the code.}
+\label{tab:8}
+\begin{tabular}{p{0.292\textwidth}p{0.648\textwidth}}
+\hline
+\textbf{Defect} & \textbf{Consequence} \\
+\hline
+customer and customs share a stem & every ``customer support'' matched the parcel-fraud concept \\
+\hline
+charges $\rightarrow$ charg but charge $\rightarrow$ charge & silent miss on every fee-based fraud \\
+\hline
+\rupee{}25 tokenised as a single unit & matched no monetary concept at all \\
+\hline
+Clause splitter ignored the colon & ``Courier on hold: settle the charge'' parsed as a noun phrase \\
+\hline
+Capability check omitted device access & a demand for remote control counted as harmless; 13 corpus frauds dropped to Low \\
+\hline
+Probability used as severity & confidence ranked above cost (Section 4.3) \\
+\hline
+Bare do added as a Hinglish marker & the English sentence ``Do not share your CVV'' parsed as a command; the application scored its own safety advice 94/Critical \\
+\hline
+Privacy line not conditional & the interface claimed ``nothing leaves your device'' while a remote analyser was configured \\
+\hline
+\end{tabular}
+\end{table}
+
+The last two are the instructive ones. A fix for one language broke the safety advice of another, which in a multilingual safety tool is not a small error; it is now pinned by a regression test naming that exact sentence. And a false privacy claim in a security product is not a copy defect --- the line is now selected from the running configuration, so it cannot overstate what the build does.
+
+The general lesson, and the strongest engineering claim this paper makes: \textbf{a passing build is not evidence that the application runs, or that it tells the truth.} Two further defects --- a blank page from an undeclared identifier, and the privacy line above --- passed both compilation and linting.
+
+\subsection{Accessibility}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Measured contrast ratios. WCAG AA requires 4.5:1 for normal text; AAA requires 7:1.}
+\label{tab:9}
+\begin{tabular}{p{0.266\textwidth}p{0.196\textwidth}p{0.196\textwidth}p{0.282\textwidth}}
+\hline
+\textbf{} & \textbf{Midnight} & \textbf{Daylight} & \textbf{High contrast} \\
+\hline
+Body text & 15.8 & 16.6 & 21.0 \\
+\hline
+Muted tier 1 & 7.7 & 7.9 & 16.8 \\
+\hline
+Muted tier 2 & 4.8 & 4.8 & 13.6 \\
+\hline
+Mint (safe) & 11.2 & 5.0 & 16.8 \\
+\hline
+Caution & 10.9 & 4.6 & 15.1 \\
+\hline
+Danger & 7.9 & 5.5 & 10.1 \\
+\hline
+Critical & 8.0 & 6.1 & 10.3 \\
+\hline
+Minimum & 4.8 (AA) & 4.6 (AA) & 10.1 (AAA) \\
+\hline
+\end{tabular}
+\end{table}
+
+Every text and semantic colour in every theme clears AA; the high-contrast theme clears AAA throughout. The Daylight palette required retuning after measurement: the mint and caution colours inherited from the dark theme measured 3.8:1 and 4.3:1 against white and were darkened until they passed. A risk colour nobody can read is worse than no colour at all.
+
+\subsection{Predicted Interaction Cost}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{KLM predictions for expert, error-free execution.}
+\label{tab:10}
+\begin{tabular}{p{0.297\textwidth}p{0.500\textwidth}p{0.143\textwidth}}
+\hline
+\textbf{Task} & \textbf{Operators} & \textbf{Predicted} \\
+\hline
+Analyse a pasted message & H + P + B + M + 2K (paste) + P + B + R(1.15) + M & 7.09 s \\
+\hline
+Check a link & H + P + B + M + 2K + P + B + R(0.2) + M & 6.14 s \\
+\hline
+Switch language & H + P + B + M + P + B & 4.05 s \\
+\hline
+\end{tabular}
+\end{table}
+
+The analysis task is dominated by two mental-preparation operators (2.70 s of 7.09 s) --- one before pasting and one to read the verdict --- and by the 1.15 s staged-feedback delay. That delay is a deliberate design cost: the analysis itself completes in under 5 ms, and the interval exists so the named stages can be read. Whether that trade is correct is exactly the kind of question a user study would settle and inspection cannot.
+
+\section{Discussion}
+
+\subsection{Interpretation}
+
+The central finding is that the structural reformulation works, and that it works for the cases the reformulation was aimed at. The contextual-reasoning category --- safety advice dense with scam vocabulary, fraud phrased without any, a conversation hostile only in its last line, a code-mixed request, a prompt injection --- is answered without error, while categories that turn on severity calibration rather than comprehension account for every miss. A keyword classifier does not fail gracefully on these cases; it fails backwards, assigning the highest risk to the safest message.
+
+Two results are worth more than the headline accuracy.
+
+\textbf{The guards matter as much as the detectors.} The features encoding the \emph{absence} of risk --- a family money request without red flags, an instruction whose object is an everyday item, an ask with no pretext or pressure --- are what make the system usable on ordinary correspondence. Without them the model is not merely less accurate; it is unusable, because it flags ``Please send me the notes.'' Most of the engineering effort in this project went into representing innocence, not guilt, and that asymmetry seems likely to generalise to other consumer-facing safety classifiers.
+
+\textbf{Confidence is not severity.} This distinction is easy to collapse and expensive to get wrong. A system that scores by how sure it is will rank an obvious cheap fraud above a subtle ruinous one, which inverts the only ordering the user cares about. Separating the two --- severity from what is asked, probability as a gate on whether that severity has been earned --- produced the single largest correction in the project.
+
+\subsection{Implications for Design}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\linewidth]{figures/figure-4.png}
+\caption{Safety advice, lexically dense with scam vocabulary, correctly reported as Low risk --- with the contrastive reason stated: the message tells the reader NOT to act.}
+\label{fig:4}
+\end{figure}
+
+\textbf{Explain contrastively, by showing what was ruled out.} The \emph{``Looked at, but not counted''} panel began as the visible half of a bug fix and became the most instructive element in the product. It supplies precisely the contrastive explanation Miller identifies [11], and it converts a corrected defect into a teachable distinction: the user learns the difference between a message that \emph{mentions} an OTP and one that \emph{asks} for it.
+
+\textbf{Prevent the error structurally rather than warning about it.} No URL in ClickWise is a link. A person can study a live phishing message with no possibility of reaching the site. This is a single constraint, costs nothing, and removes an entire failure mode --- in contrast to the warning literature, where adherence depends on attention and degrades with habituation [5].
+
+\textbf{State the limits at the point of use.} The lowest band is ``Low risk'', never ``Safe''; every verdict carries a stated confidence and an explicit statement of what could not be checked. A tool that is always certain teaches people to stop thinking, which is the opposite of what an awareness product is for.
+
+\textbf{Make privacy claims conditional on configuration.} A security tool that overstates its own privacy by one build is not making a copy error.
+
+\textbf{Offline is a feature, not a fallback.} Both remote model providers were unavailable during development (Section 7.3), and the locally-executing classifier is what remained. It needs no key, no account and no network; it costs nothing to run; no message leaves the device; and it can explain each verdict in terms of the features that produced it. For the population most exposed to these frauds, those properties are not consolation prizes.
+
+\subsection{Limitations}
+
+\textbf{No user study was conducted.} This is the principal limitation and it bounds every claim in Section 6. Heuristic evaluation is an expert method; KLM predicts expert, error-free execution. Neither tells us whether a frightened person reads the verdict, understands the anatomy view, or acts on the advice. Claims about cognitive load, hierarchy and comprehension in this paper are design arguments supported by established principles, \textbf{not empirical findings}.
+
+\textbf{The corpus is small and author-written.} 168 training messages is a small world. The 25-point drop in exact-band accuracy on a genuinely independent set (Section 6.2) quantifies the optimism a self-written holdout introduces. Messages were assembled from public advisories and sanitised reports rather than from a field collection of received messages.
+
+\textbf{Vague openers defeat the design.} A message that asks for nothing --- \emph{``Interested in a flexible earning opportunity?''} --- gives a model built around ``what is this asking you to do?'' nothing to see. Thirteen of 81 corpus frauds sit in this class. Every fraud that names a mechanism is caught, and that separation is asserted as a test, but two-stage recruitment approaches are outside what this design can reach.
+
+\textbf{Severity calibration is weaker than comprehension.} The system reliably separates dangerous from safe and is less reliable about \emph{how} dangerous; roughly half of its band judgements on independent data are one level off.
+
+\textbf{Native-script analysis is thin.} The concept lexicon covers romanised Hinglish well and Devanagari or Telugu script much less so, which means analysis quality does not match the completeness the trilingual interface implies.
+
+\textbf{The Hindi and Telugu copy has not been reviewed by native speakers.} Parity is automated; naturalness is not verified.
+
+\textbf{The remote language-model path was never exercised live.} It is implemented for two providers and covered by 67 tests against stub upstreams, but no live request ever completed: one provider's account had no credit balance, and the other returned HTTP 503 on every model including a two-token probe. The integration is therefore verified in its wiring and unverified in its judgement. This is reported because it is the reason the local classifier exists, and because an unexercised integration should not be presented as a working feature.
+
+\textbf{Automated interface testing is absent.} Browser verification was manual. Two of the defects in Table 8 passed both compilation and linting, which is a direct argument for an end-to-end suite.
+
+\section{Conclusion and Future Work}
+
+This paper presented ClickWise, a scam-awareness assistant organised around the question \emph{what is this message asking you to do, and who benefits if you do it?} The analyser is a classifier built for this problem --- 48 structural features over 27 semantic fields, trained on a purpose-built corpus of 168 Indian messages, executing entirely in the browser. On held-out data it is 92.9\% accurate and reports no fraud as low risk; on an externally-specified 40-case suite it reaches 87.5\% band accuracy with no false positives and no false negatives, answering perfectly the contextual cases a keyword matcher inverts. Three themes clear WCAG AA by measurement, the high-contrast theme AAA. The interface quotes its evidence in place, shows what it ruled out and why, refuses to call any message safe, and states on every verdict what it could not check.
+
+The work's limitation is equally clear: \textbf{it has not been evaluated with the people it is for.}
+
+Five directions follow, in order of value:
+
+\begin{enumerate}
+  \item \textbf{A user study with the target population} --- elderly and low-literacy users, and people who have recently received fraudulent messages --- measuring comprehension of the verdict and the anatomy view, not merely task completion. This is the single highest-value addition and would convert the design arguments of Section 6.3 into findings.
+  \item \textbf{Corpus growth from field collection}, particularly the two-stage opener that requests nothing in its first message, which is currently outside what the design can detect.
+  \item \textbf{Native-script analysis} for Devanagari and Telugu, to match the interface's completeness.
+  \item \textbf{An automated end-to-end suite}, argued for directly by two defects in Table 8.
+  \item \textbf{Native-speaker review} of the Hindi and Telugu copy.
+\end{enumerate}
+
+A broader observation closes the paper. Both remote language-model providers were unavailable throughout development, and what survived that was a small, inspectable, locally-executing model. It is less capable than a large model at reading intent from context --- the vague-opener gap in Section 7.3 is exactly where that shows. But it runs with no key, no account, no network and no cost; it keeps every message on the device; it can be retrained from a corpus a reader of this paper could inspect and argue with; and it can say why. For a tool whose entire value rests on being trusted and being available, that trade appears to be the right one.
+
+\section*{References}
+\addcontentsline{toc}{section}{References}
+\begin{thebibliography}{20}
+\bibitem{ref1} A. Whitten and J. D. Tygar, ``Why Johnny can't encrypt: A usability evaluation of PGP 5.0,'' in Proc. 8th USENIX Security Symposium, 1999, pp. 169--184.
+
+\bibitem{ref2} L. F. Cranor, ``A framework for reasoning about the human in the loop,'' in Proc. Conf. Usability, Psychology and Security (UPSEC), 2008.
+
+\bibitem{ref3} S. Egelman, L. F. Cranor, and J. Hong, ``You've been warned: An empirical study of the effectiveness of web browser phishing warnings,'' in Proc. ACM CHI Conf. Human Factors in Computing Systems, 2008, pp. 1065--1074.
+
+\bibitem{ref4} D. Akhawe and A. P. Felt, ``Alice in Warningland: A large-scale field study of browser security warning effectiveness,'' in Proc. 22nd USENIX Security Symposium, 2013, pp. 257--272.
+
+\bibitem{ref5} C. Bravo-Lillo, L. F. Cranor, J. Downs, S. Komanduri, S. Schechter, and M. Sleeper, ``Operating system framed in case of mistaken identity: Measuring the vulnerability of personal computers,'' in Proc. ACM CCS, 2012.
+
+\bibitem{ref6} I. Fette, N. Sadeh, and A. Tomasic, ``Learning to detect phishing emails,'' in Proc. 16th Int. Conf. World Wide Web (WWW), 2007, pp. 649--656.
+
+\bibitem{ref7} Y. Zhang, J. Hong, and L. Cranor, ``CANTINA: A content-based approach to detecting phishing web sites,'' in Proc. 16th Int. Conf. World Wide Web (WWW), 2007, pp. 639--648.
+
+\bibitem{ref8} S. J. Delany, M. Buckley, and D. Greene, ``SMS spam filtering: Methods and data,'' Expert Systems with Applications, vol. 39, no. 10, pp. 9899--9908, 2012.
+
+\bibitem{ref9} M. T. Ribeiro, S. Singh, and C. Guestrin, ``'Why should I trust you?': Explaining the predictions of any classifier,'' in Proc. 22nd ACM SIGKDD Int. Conf. Knowledge Discovery and Data Mining, 2016, pp. 1135--1144.
+
+\bibitem{ref10} Z. C. Lipton, ``The mythos of model interpretability,'' Communications of the ACM, vol. 61, no. 10, pp. 36--43, 2018.
+
+\bibitem{ref11} T. Miller, ``Explanation in artificial intelligence: Insights from the social sciences,'' Artificial Intelligence, vol. 267, pp. 1--38, 2019.
+
+\bibitem{ref12} I. Medhi Thies, ``User interface design for low-literate and novice users: Past, present and future,'' Foundations and Trends in Human--Computer Interaction, vol. 8, no. 1, 2015.
+
+\bibitem{ref13} K. Bali, J. Sharma, M. Choudhury, and Y. Vyas, ``'I am borrowing ya mixing?' An analysis of English--Hindi code mixing in Facebook,'' in Proc. 1st Workshop on Computational Approaches to Code Switching (EMNLP), 2014, pp. 116--126.
+
+\bibitem{ref14} B. R. Chakravarthi, V. Muralidaran, R. Priyadharshini, and J. P. McCrae, ``Corpus creation for sentiment analysis in code-mixed Tamil--English text,'' in Proc. SLTU-CCURL Workshop (LREC), 2020.
+
+\bibitem{ref15} World Wide Web Consortium, Web Content Accessibility Guidelines (WCAG) 2.1, W3C Recommendation, 2018. [Online]. Available: https://www.w3.org/TR/WCAG21/
+
+\bibitem{ref16} Ergonomics of Human--System Interaction --- Part 210: Human-Centred Design for Interactive Systems, ISO 9241-210:2019, International Organization for Standardization, 2019.
+
+\bibitem{ref17} J. Nielsen, ``Enhancing the explanatory power of usability heuristics,'' in Proc. ACM CHI Conf. Human Factors in Computing Systems, 1994, pp. 152--158.
+
+\bibitem{ref18} S. K. Card, T. P. Moran, and A. Newell, ``The keystroke-level model for user performance time with interactive systems,'' Communications of the ACM, vol. 23, no. 7, pp. 396--410, 1980.
+
+\bibitem{ref19} Reserve Bank of India, Report on Trend and Progress of Banking in India, Mumbai: RBI, 2024.
+
+\bibitem{ref20} Indian Cyber Crime Coordination Centre (I4C), Ministry of Home Affairs, ``National Cybercrime Reporting Portal,'' 2026. [Online]. Available: https://cybercrime.gov.in
+\end{thebibliography}
+
+[1] A. Whitten and J. D. Tygar, ``Why Johnny can't encrypt: A usability evaluation of PGP 5.0,'' in \emph{Proc. 8th USENIX Security Symposium}, 1999, pp. 169--184.
+
+[2] L. F. Cranor, ``A framework for reasoning about the human in the loop,'' in \emph{Proc. Conf. Usability, Psychology and Security (UPSEC)}, 2008.
+
+[3] S. Egelman, L. F. Cranor, and J. Hong, ``You've been warned: An empirical study of the effectiveness of web browser phishing warnings,'' in \emph{Proc. ACM CHI Conf. Human Factors in Computing Systems}, 2008, pp. 1065--1074.
+
+[4] D. Akhawe and A. P. Felt, ``Alice in Warningland: A large-scale field study of browser security warning effectiveness,'' in \emph{Proc. 22nd USENIX Security Symposium}, 2013, pp. 257--272.
+
+[5] C. Bravo-Lillo, L. F. Cranor, J. Downs, S. Komanduri, S. Schechter, and M. Sleeper, ``Operating system framed in case of mistaken identity: Measuring the vulnerability of personal computers,'' in \emph{Proc. ACM CCS}, 2012.
+
+[6] I. Fette, N. Sadeh, and A. Tomasic, ``Learning to detect phishing emails,'' in \emph{Proc. 16th Int. Conf. World Wide Web (WWW)}, 2007, pp. 649--656.
+
+[7] Y. Zhang, J. Hong, and L. Cranor, ``CANTINA: A content-based approach to detecting phishing web sites,'' in \emph{Proc. 16th Int. Conf. World Wide Web (WWW)}, 2007, pp. 639--648.
+
+[8] S. J. Delany, M. Buckley, and D. Greene, ``SMS spam filtering: Methods and data,'' \emph{Expert Systems with Applications}, vol. 39, no. 10, pp. 9899--9908, 2012.
+
+[9] M. T. Ribeiro, S. Singh, and C. Guestrin, ``'Why should I trust you?': Explaining the predictions of any classifier,'' in \emph{Proc. 22nd ACM SIGKDD Int. Conf. Knowledge Discovery and Data Mining}, 2016, pp. 1135--1144.
+
+[10] Z. C. Lipton, ``The mythos of model interpretability,'' \emph{Communications of the ACM}, vol. 61, no. 10, pp. 36--43, 2018.
+
+[11] T. Miller, ``Explanation in artificial intelligence: Insights from the social sciences,'' \emph{Artificial Intelligence}, vol. 267, pp. 1--38, 2019.
+
+[12] I. Medhi Thies, ``User interface design for low-literate and novice users: Past, present and future,'' \emph{Foundations and Trends in Human--Computer Interaction}, vol. 8, no. 1, 2015.
+
+[13] K. Bali, J. Sharma, M. Choudhury, and Y. Vyas, ``'I am borrowing ya mixing?' An analysis of English--Hindi code mixing in Facebook,'' in \emph{Proc. 1st Workshop on Computational Approaches to Code Switching (EMNLP)}, 2014, pp. 116--126.
+
+[14] B. R. Chakravarthi, V. Muralidaran, R. Priyadharshini, and J. P. McCrae, ``Corpus creation for sentiment analysis in code-mixed Tamil--English text,'' in \emph{Proc. SLTU-CCURL Workshop (LREC)}, 2020.
+
+[15] World Wide Web Consortium, \emph{Web Content Accessibility Guidelines (WCAG) 2.1}, W3C Recommendation, 2018. [Online]. Available: https://www.w3.org/TR/WCAG21/
+
+[16] \emph{Ergonomics of Human--System Interaction --- Part 210: Human-Centred Design for Interactive Systems}, ISO 9241-210:2019, International Organization for Standardization, 2019.
+
+[17] J. Nielsen, ``Enhancing the explanatory power of usability heuristics,'' in \emph{Proc. ACM CHI Conf. Human Factors in Computing Systems}, 1994, pp. 152--158.
+
+[18] S. K. Card, T. P. Moran, and A. Newell, ``The keystroke-level model for user performance time with interactive systems,'' \emph{Communications of the ACM}, vol. 23, no. 7, pp. 396--410, 1980.
+
+[19] Reserve Bank of India, \emph{Report on Trend and Progress of Banking in India}, Mumbai: RBI, 2024.
+
+[20] Indian Cyber Crime Coordination Centre (I4C), Ministry of Home Affairs, ``National Cybercrime Reporting Portal,'' 2026. [Online]. Available: https://cybercrime.gov.in

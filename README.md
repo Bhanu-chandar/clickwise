@@ -17,6 +17,23 @@ not buried in a footnote.
 
 ---
 
+## Submission documents
+
+The written deliverables for the Human--Computer Interaction course project live
+alongside the code.
+
+| Folder | Contents |
+|---|---|
+| [`Term Paper/`](Term%20Paper/) | The HCI term paper, PDF and DOCX, plus `overleaf/` — the LaTeX source (`main.tex` is the root document; it compiles on Overleaf with pdfLaTeX as-is) |
+| [`Project Report/`](Project%20Report/) | The 42-page project report: nine chapters, 12 figures, 26 tables, three appendices including all 40 acceptance cases |
+| [`PPT/`](PPT/) | The final presentation, 17 slides |
+| [`Videos/`](Videos/) | Two demonstrations recorded live against the running application — no staged results |
+| [`docs/`](docs/) | Nine technical guides: the model, the HCI design, the multilingual layer, the architecture, testing, the link checker, setup and a user guide |
+
+Every figure quoted in those documents is produced by a command in this
+repository: `npm test`, `node training/train.mjs`, `npm run test:acceptance`
+and `node scripts/themes.mjs`.
+
 ## Running it
 
 ```bash
